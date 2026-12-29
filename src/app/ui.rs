@@ -2,11 +2,14 @@ use tui::backend::Backend;
 use tui::layout::{Alignment, Constraint, Direction, Layout, Rect};
 use tui::style::{Color, Style};
 use tui::text::{Span, Spans};
-use tui::widgets::{Block, BorderType, Borders, Cell, Paragraph, Row, Table, Wrap};
+use tui::widgets::{
+    Block, BorderType, Borders, Cell, List, ListItem, ListState, Paragraph, Row, Table, Wrap,
+};
 use tui::Frame;
 use tui_logger::TuiLoggerWidget;
 
 use super::actions::Actions;
+use super::file_picker::FilePicker;
 use super::state::AppState;
 use crate::app::App;
 
@@ -31,9 +34,10 @@ where
         .split(size);
 
     // Title
-    let title = match &app.open_path {
-        Some(path) => draw_open_prompt(path, chunks[0].width),
-        None => draw_title(&app.state),
+    let title = match (&app.picker, &app.open_path) {
+        (Some(picker), _) => draw_picker_folder(picker, chunks[0].width),
+        (None, Some(path)) => draw_open_prompt(path, chunks[0].width),
+        (None, None) => draw_title(&app.state),
     };
     rect.render_widget(title, chunks[0]);
 
@@ -43,8 +47,10 @@ where
         .constraints([Constraint::Min(20), Constraint::Length(32)].as_ref())
         .split(chunks[1]);
 
-    let body: Paragraph = draw_body(app.is_loading(), app.state());
-    rect.render_widget(body, body_chunks[0]);
+    match &app.picker {
+        Some(picker) => draw_picker_list(rect, picker, body_chunks[0]),
+        None => rect.render_widget(draw_body(app.is_loading(), app.state()), body_chunks[0]),
+    }
 
     let help: Table = draw_help(app.actions());
     rect.render_widget(help, body_chunks[1]);
@@ -55,6 +61,56 @@ where
 }
 
 fn draw_open_prompt(path: &str, width: u16) -> Paragraph<'static> {
+    Paragraph::new(format!("{}▏", tail(path, width)))
+        .style(Style::default().fg(Color::LightCyan))
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .title("Tab: browse | Enter to open | Esc to cancel"),
+        )
+}
+
+fn draw_picker_folder(picker: &FilePicker, width: u16) -> Paragraph<'static> {
+    let dir = printable(&picker.dir().to_string_lossy());
+    Paragraph::new(tail(&dir, width).to_owned())
+        .style(Style::default().fg(Color::LightCyan))
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .title("Enter: open | Left: up | Esc: cancel"),
+        )
+}
+
+fn draw_picker_list<B: Backend>(rect: &mut Frame<B>, picker: &FilePicker, area: Rect) {
+    let items: Vec<ListItem> = picker
+        .entries()
+        .iter()
+        .map(|(name, is_dir)| {
+            let slash = if *is_dir { "/" } else { "" };
+            ListItem::new(format!("{}{}", printable(name), slash))
+        })
+        .collect();
+    let title = if items.is_empty() {
+        "Empty folder"
+    } else {
+        "Files"
+    };
+    let list = List::new(items)
+        .style(Style::default().fg(Color::LightCyan))
+        .highlight_symbol("> ")
+        .block(Block::default().borders(Borders::ALL).title(title));
+    // A fresh state scrolls just far enough to keep the selection in view.
+    let mut state = ListState::default();
+    state.select((!picker.entries().is_empty()).then_some(picker.selected()));
+    rect.render_stateful_widget(list, area, &mut state);
+}
+
+/// File names may hold control characters, which must not reach the terminal.
+fn printable(text: &str) -> String {
+    text.replace(char::is_control, "\u{FFFD}")
+}
+
+fn tail(path: &str, width: u16) -> &str {
     // Keep the end of long paths visible without splitting a UTF-8 character.
     let available = usize::from(width.saturating_sub(3));
     let mut start = path.len();
@@ -66,13 +122,7 @@ fn draw_open_prompt(path: &str, width: u16) -> Paragraph<'static> {
         }
         start = index;
     }
-    Paragraph::new(format!("{}▏", &path[start..]))
-        .style(Style::default().fg(Color::LightCyan))
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .title("Open file | Enter to open | Esc to cancel"),
-        )
+    &path[start..]
 }
 
 fn draw_title<'a>(state: &AppState) -> Paragraph<'a> {
@@ -195,6 +245,32 @@ mod open_prompt_tests {
         draw_body(false, &state).render(area, &mut buffer);
         assert_eq!(buffer.get(3, 1).symbol, "文");
         assert!((5..51).all(|x| buffer.get(x, 1).symbol == " "));
+    }
+
+    #[tokio::test]
+    async fn picker_keeps_a_selection_below_the_fold_in_view() {
+        let dir = std::env::temp_dir().join(format!("rte-ui-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for i in 0..40 {
+            std::fs::write(dir.join(format!("{:02}\u{1b}é.txt", i)), "").unwrap();
+        }
+        let mut picker = FilePicker::open(dir.to_str().unwrap()).unwrap();
+        for _ in 0..39 {
+            picker.handle(crate::inputs::key::Key::Down).unwrap();
+        }
+        let mut terminal = tui::Terminal::new(tui::backend::TestBackend::new(52, 10)).unwrap();
+        terminal
+            .draw(|rect| draw_picker_list(rect, &picker, rect.size()))
+            .unwrap();
+        let shown: String = terminal
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .map(|cell| cell.symbol.as_str())
+            .collect();
+        assert!(shown.contains("> 39\u{FFFD}é.txt"));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
