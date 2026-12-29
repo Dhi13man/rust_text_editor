@@ -9,8 +9,6 @@ repository = "https://github.com/Dhi13man/rust_text_editor"
 [dependencies]
 log = "0.4"
 
-copypasta = "0.8.1"
-
 names = { version = "0.14.0", default-features = false }
 
 tui-logger = "0.8.0"

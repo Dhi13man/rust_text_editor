@@ -22,7 +22,9 @@ Creation of a Rust-backed text editor that supports certain Vim like commands. B
 
 2. Execute `cargo run`.
 
-3. Follow the commands in the Help Section. To open files, copy their path into your clipboard and hit `Ctrl + O`.
+3. Press `Ctrl + O` in either mode and type an absolute path or a path relative to the editor's working directory. Type spaces directly, without quotes. Use Backspace to correct the path, Enter to open a UTF-8 text file, or Esc to cancel.
+
+Opening a file keeps your edits in the previous buffer. Press `Ctrl + W` to leave write mode, then `p` or `n` to switch buffers. If opening fails, check the Logs panel. The current buffer stays selected.
 
 ## Features
 
@@ -30,14 +32,13 @@ Creation of a Rust-backed text editor that supports certain Vim like commands. B
 - Proper Logs at all times
 - User Friendly Help Menu
 - Create Random Files
-- Edit Files, Save Files, Open Multiple Files from the file paths saved in your Clipboard
+- Edit, save, and open multiple files by path
 - Word Wrap and Responsive UI
 - Scrollable UI
 
 ## Inital Bugs and Open Issues (Feel Free to Contribute Fixes)
 
 - [ ] Unoptimized: The Editor has virtually no optimization
-- [ ] No Inuitive File Opener System: It can only open files when you copy the path to the files in your clipboard and hit the relevant shortcut
 - [ ] A Mess: Code works, but is not organised too well
 - [ ] Frontend: The UI could probably be improved
 
@@ -53,8 +54,6 @@ The project utilizes various open-source Cargo Crate dependencies to work. Big t
 
 ```toml
 log = "0.4"
-
-copypasta = "0.8.1"
 
 names = { version = "0.14.0", default-features = false }
 

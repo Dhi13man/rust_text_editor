@@ -3,7 +3,7 @@ use tui::layout::{Alignment, Constraint, Direction, Layout, Rect};
 use tui::style::{Color, Style};
 use tui::text::{Span, Spans};
 use tui::widgets::{Block, BorderType, Borders, Cell, Paragraph, Row, Table, Wrap};
-use tui::{Frame};
+use tui::Frame;
 use tui_logger::TuiLoggerWidget;
 
 use super::actions::Actions;
@@ -31,10 +31,13 @@ where
         .split(size);
 
     // Title
-    let title: Paragraph = draw_title(&mut app.state);
+    let title = match &app.open_path {
+        Some(path) => draw_open_prompt(path, chunks[0].width),
+        None => draw_title(&app.state),
+    };
     rect.render_widget(title, chunks[0]);
 
-    // Body & Help 
+    // Body & Help
     let body_chunks: Vec<Rect> = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([Constraint::Min(20), Constraint::Length(32)].as_ref())
@@ -51,12 +54,33 @@ where
     rect.render_widget(logs, chunks[2]);
 }
 
-fn draw_title<'a>(state: &mut AppState) -> Paragraph<'a> {
+fn draw_open_prompt(path: &str, width: u16) -> Paragraph<'static> {
+    // Keep the end of long paths visible without splitting a UTF-8 character.
+    let available = usize::from(width.saturating_sub(3));
+    let mut start = path.len();
+    let mut used = 0;
+    for (index, _) in path.char_indices().rev() {
+        used += Span::raw(&path[index..start]).width();
+        if used > available {
+            break;
+        }
+        start = index;
+    }
+    Paragraph::new(format!("{}▏", &path[start..]))
+        .style(Style::default().fg(Color::LightCyan))
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .title("Open file | Enter to open | Esc to cancel"),
+        )
+}
+
+fn draw_title<'a>(state: &AppState) -> Paragraph<'a> {
     let mut title: String = "Rust Text Editor: ".to_owned();
     title.push_str(&state.get_path());
     title.push_str(" [");
     title.push_str(&state.get_all_open_file_names());
-    title.push_str("]");
+    title.push(']');
     Paragraph::new(title)
         .style(Style::default().fg(Color::LightCyan))
         .alignment(Alignment::Center)
@@ -85,22 +109,29 @@ fn draw_body<'a>(loading: bool, state: &AppState) -> Paragraph<'a> {
     };
 
     // Split text into lines
-    let text: Vec<Spans> = initialized_text.lines()
-                            .map(|line| Spans::from(Span::raw(line.to_owned())))
-                            .collect();
+    let text: Vec<Spans> = initialized_text
+        .lines()
+        .map(|line| Spans::from(Span::raw(line.to_owned())))
+        .collect();
     Paragraph::new(text)
         .style(Style::default().fg(Color::LightCyan))
         .alignment(Alignment::Left)
         .block(
             Block::default()
+                .title(if state.is_write_mode() {
+                    "Write mode"
+                } else {
+                    "Input mode"
+                })
                 .borders(Borders::ALL)
                 .style(Style::default().fg(Color::White))
                 .border_type(BorderType::Plain),
-        ).wrap(Wrap { trim: true } )
-        .scroll(state.get_scroll_offset().clone())
+        )
+        .wrap(Wrap { trim: false })
+        .scroll(*state.get_scroll_offset())
 }
 
-fn draw_help(actions: &Actions) -> Table {
+fn draw_help(actions: &Actions) -> Table<'_> {
     let key_style = Style::default().fg(Color::LightCyan);
     let help_style = Style::default().fg(Color::Gray);
 
@@ -147,4 +178,38 @@ fn draw_logs<'a>() -> TuiLoggerWidget<'a> {
                 .borders(Borders::ALL),
         )
         .style(Style::default().fg(Color::White).bg(Color::Black))
+}
+
+#[cfg(test)]
+mod open_prompt_tests {
+    use super::*;
+    use tui::buffer::Buffer;
+    use tui::widgets::Widget;
+
+    #[test]
+    fn opened_text_keeps_indentation_and_mode_out_of_body() {
+        let mut state = AppState::initialized();
+        state.replace_text("  文");
+        let area = Rect::new(0, 0, 52, 3);
+        let mut buffer = Buffer::empty(area);
+        draw_body(false, &state).render(area, &mut buffer);
+        assert_eq!(buffer.get(3, 1).symbol, "文");
+        assert!((5..51).all(|x| buffer.get(x, 1).symbol == " "));
+    }
+
+    #[test]
+    fn open_prompt_shows_controls_and_unicode_path_tail() {
+        let area = Rect::new(0, 0, 52, 3);
+        let mut buffer = Buffer::empty(area);
+        let path = format!("{}文 q.txt", "x".repeat(70));
+        draw_open_prompt(&path, area.width).render(area, &mut buffer);
+        let row = |y| {
+            (0..area.width)
+                .map(|x| buffer.get(x, y).symbol.as_str())
+                .collect::<String>()
+        };
+        assert!(row(0).contains("Enter to open | Esc to cancel"));
+        assert!(row(1).contains('文'));
+        assert!(row(1).contains("q.txt▏"));
+    }
 }

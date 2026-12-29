@@ -71,7 +71,7 @@ impl Display for Action {
             Action::Quit => "Quit",
             Action::BeginWriteMode => "Begin Write Mode",
             Action::EndWriteMode => "End Write Mode",
-            Action::OpenFile => "Open Copied Path",
+            Action::OpenFile => "Open File by Path",
             Action::SaveFile => "Save File",
             Action::NextFile => "Next File",
             Action::PreviousFile => "Previous File",
@@ -150,14 +150,16 @@ mod tests {
 
     #[test]
     fn should_find_action_by_key() {
-        let actions: Actions = vec![Action::Quit, Action::BeginWriteMode, Action::EndWriteMode].into();
-        let result = actions.find(Key::Ctrl('c'));
-        assert_eq!(result, Some(&Action::Quit));
+        let actions: Actions = Action::values().into();
+        assert_eq!(actions.find(Key::Char('q')), Some(&Action::Quit));
+        assert_eq!(actions.find(Key::Ctrl('c')), Some(&Action::CloseFile));
+        assert_eq!(actions.find(Key::Ctrl('o')), Some(&Action::OpenFile));
     }
 
     #[test]
     fn should_find_action_by_key_not_found() {
-        let actions: Actions = vec![Action::Quit, Action::BeginWriteMode, Action::EndWriteMode].into();
+        let actions: Actions =
+            vec![Action::Quit, Action::BeginWriteMode, Action::EndWriteMode].into();
         let result = actions.find(Key::Alt('w'));
         assert_eq!(result, None);
     }
@@ -182,12 +184,13 @@ mod tests {
     }
 
     #[test]
-    #[should_panic]
+    #[should_panic(expected = "Conflict key <Ctrl+o>")]
     fn should_panic_when_create_actions_conflict_key() {
         let _actions: Actions = vec![
             Action::Quit,
             Action::BeginWriteMode,
             Action::EndWriteMode,
+            Action::OpenFile,
             Action::OpenFile,
             Action::SaveFile,
             Action::NextFile,

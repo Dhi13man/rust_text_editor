@@ -1,11 +1,10 @@
 use std::sync::Arc;
 
 use eyre::Result;
-use log::{error, info, warn};
-use copypasta::{ClipboardContext, ClipboardProvider};
+use log::{error, info};
 
 use super::IoEvent;
-use crate::app::{App};
+use crate::app::App;
 
 /// In the IO thread, we handle IO event without blocking the UI thread
 pub struct IoAsyncHandler {
@@ -22,7 +21,7 @@ impl IoAsyncHandler {
         let result = match io_event {
             IoEvent::Initialize => self.do_initialize().await,
             IoEvent::ToggleWriteMode(write_mode) => self.toggle_write_mode(write_mode).await,
-            IoEvent::OpenFile => self.open_file().await,
+            IoEvent::OpenFile(path) => self.open_file(&path).await,
             IoEvent::SaveFile => self.save_file().await,
             IoEvent::NextFile => self.next_file().await,
             IoEvent::PreviousFile => self.previous_file().await,
@@ -60,25 +59,16 @@ impl IoAsyncHandler {
     }
 
     /// Open a file
-    async fn open_file(&mut self) -> Result<()> {
-        let mut ctx = ClipboardContext::new().unwrap();
-        if let Some(clipboard_text) = ctx.get_contents().ok() {
-            let mut app = self.app.lock().await;
-            let result = app.open_files_data_mut().open_file(&clipboard_text);
-            match result {
-                Ok(()) => {
-                    info!("📄 Opened file: {}", clipboard_text);
-                    Ok(())
-                },
-                Err(err) => {
-                    error!("📄 Failed to open file: {}", err);
-                    Ok(())
-                }
+    async fn open_file(&mut self, path: &str) -> Result<()> {
+        let mut app = self.app.lock().await;
+        match app.open_files_data_mut().open_file(path) {
+            Ok(()) => {
+                app.reset_scroll();
+                info!("📄 Opened file: {}", path);
             }
-        } else {
-            warn!("📄 Open file: <empty>");
-            Ok(())
+            Err(err) => error!("Failed to open file: {}", err),
         }
+        Ok(())
     }
 
     /// Close the file
@@ -90,7 +80,7 @@ impl IoAsyncHandler {
             Ok(()) => {
                 info!("📄 Closed file: {}", current_opened_file_path);
                 Ok(())
-            },
+            }
             Err(err) => {
                 error!("📄 Failed to Close file: {}", err);
                 Ok(())
@@ -101,8 +91,8 @@ impl IoAsyncHandler {
     /// Save the file
     async fn save_file(&mut self) -> Result<()> {
         let mut app = self.app.lock().await;
-        let current_opened_file_path = app.open_files_data_mut().get_currently_selected_file_path();
         let result = app.open_files_data_mut().save_file();
+        let current_opened_file_path = app.open_files_data_mut().get_currently_selected_file_path();
         match result {
             Ok(()) => {
                 info!("📄 Saved file: {}", current_opened_file_path);
@@ -137,9 +127,12 @@ impl IoAsyncHandler {
         let mut app = self.app.lock().await;
         match app.scroll_horizontal(direction) {
             Ok(()) => {
-                info!("↨ Scrolled vertical. Current Scroll Offset: {:?}", app.state().get_scroll_offset());
+                info!(
+                    "↨ Scrolled vertical. Current Scroll Offset: {:?}",
+                    app.state().get_scroll_offset()
+                );
                 Ok(())
-            },
+            }
             Err(err) => {
                 error!("Failed to scroll vertical: {}", err);
                 Ok(())
@@ -153,9 +146,12 @@ impl IoAsyncHandler {
         let mut app = self.app.lock().await;
         match app.scroll_horizontal(direction) {
             Ok(()) => {
-                info!("🔛 Scrolled horizontal. Current Scroll Offset: {:?}", app.state().get_scroll_offset());
+                info!(
+                    "🔛 Scrolled horizontal. Current Scroll Offset: {:?}",
+                    app.state().get_scroll_offset()
+                );
                 Ok(())
-            },
+            }
             Err(err) => {
                 error!("Failed to scroll horizonta: {}", err);
                 Ok(())
