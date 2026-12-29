@@ -1,7 +1,8 @@
 use super::open_files_data::OpenFilesData;
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub enum AppState {
+    #[default]
     Init,
     Initialized {
         write_mode: bool,
@@ -24,7 +25,13 @@ impl AppState {
     }
 
     pub fn is_write_mode(&self) -> bool {
-        matches!(self, &Self::Initialized { write_mode: true, .. })
+        matches!(
+            self,
+            &Self::Initialized {
+                write_mode: true,
+                ..
+            }
+        )
     }
 
     pub fn toggle_write_mode(&mut self, new_write_mode: bool) {
@@ -35,15 +42,9 @@ impl AppState {
 
     pub fn get_text(&self) -> String {
         match self {
-            Self::Initialized { files_data, write_mode,  .. } => {
-                if !*write_mode {
-                    let mut out: String = files_data.get_currently_selected_file_content();
-                    out.push_str(" (input mode)");
-                    out
-                } else {
-                    files_data.get_currently_selected_file_content()
-                }
-            },
+            Self::Initialized { files_data, .. } => {
+                files_data.get_currently_selected_file_content()
+            }
             _ => "".to_owned(),
         }
     }
@@ -54,7 +55,7 @@ impl AppState {
         }
     }
 
-    pub fn get_path(&mut self) -> String {
+    pub fn get_path(&self) -> String {
         match self {
             Self::Initialized { files_data, .. } => files_data.get_currently_selected_file_path(),
             _ => "..loading..".to_owned(),
@@ -106,7 +107,8 @@ impl AppState {
         if let Self::Initialized { scroll_offset, .. } = self {
             let (x, y) = scroll_offset;
             if delta > 0 {
-                if *x < text.lines().nth(*y as usize).unwrap().len() as u16 {
+                let line = text.lines().nth(*y as usize).unwrap_or_default();
+                if usize::from(*x) < line.len() {
                     *scroll_offset = (*x + delta as u16, *y);
                     Ok(())
                 } else {
@@ -131,11 +133,5 @@ impl AppState {
         if let Self::Initialized { scroll_offset, .. } = self {
             *scroll_offset = (0, 0);
         }
-    }
-}
-
-impl Default for AppState {
-    fn default() -> Self {
-        Self::Init
     }
 }

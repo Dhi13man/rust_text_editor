@@ -7,10 +7,13 @@ use crate::app::actions::Action;
 use crate::inputs::key::Key;
 use crate::io::IoEvent;
 
-pub mod open_files_data;
 pub mod actions;
+pub mod open_files_data;
 pub mod state;
 pub mod ui;
+
+#[cfg(test)]
+mod open_tests;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum AppReturn {
@@ -26,6 +29,7 @@ pub struct App {
     actions: Actions,
     /// State
     is_loading: bool,
+    open_path: Option<String>,
     state: AppState,
 }
 
@@ -39,12 +43,33 @@ impl App {
             io_tx,
             actions,
             is_loading,
+            open_path: None,
             state,
         }
     }
 
     /// Handle a user action
     pub async fn do_action(&mut self, key: Key) -> AppReturn {
+        if let Some(mut path) = self.open_path.take() {
+            match key {
+                Key::Esc => return AppReturn::Continue,
+                Key::Enter => {
+                    if !path.trim().is_empty() {
+                        self.dispatch(IoEvent::OpenFile(path)).await;
+                    }
+                    return AppReturn::Continue;
+                }
+                Key::Backspace => {
+                    path.pop();
+                }
+                Key::Space => path.push(' '),
+                Key::Char(c) if !c.is_control() => path.push(c),
+                _ => {}
+            }
+            self.open_path = Some(path);
+            return AppReturn::Continue;
+        }
+
         if let Some(value) = self.attempt_write(key) {
             value
         } else if let Some(action) = self.actions.find(key) {
@@ -60,52 +85,52 @@ impl App {
                 Action::EndWriteMode => {
                     self.dispatch(IoEvent::ToggleWriteMode(false)).await;
                     AppReturn::Continue
-                },
+                }
                 // Open file
                 Action::OpenFile => {
-                    self.dispatch(IoEvent::OpenFile).await;
+                    self.open_path = Some(String::new());
                     AppReturn::Continue
-                },
+                }
                 // Save file
                 Action::SaveFile => {
                     self.dispatch(IoEvent::SaveFile).await;
                     AppReturn::Continue
-                },
+                }
                 // Next file
                 Action::NextFile => {
                     self.dispatch(IoEvent::NextFile).await;
                     AppReturn::Continue
-                },
+                }
                 // Previous file
                 Action::PreviousFile => {
                     self.dispatch(IoEvent::PreviousFile).await;
                     AppReturn::Continue
-                },
+                }
                 // Close file
                 Action::CloseFile => {
                     self.dispatch(IoEvent::CloseFile).await;
                     AppReturn::Continue
-                },
+                }
                 // Scroll down
                 Action::ScrollDown => {
                     self.dispatch(IoEvent::ScrollDown).await;
                     AppReturn::Continue
-                },
+                }
                 // Scroll up
                 Action::ScrollUp => {
                     self.dispatch(IoEvent::ScrollUp).await;
                     AppReturn::Continue
-                },
+                }
                 // Scroll left
                 Action::ScrollLeft => {
                     self.dispatch(IoEvent::ScrollLeft).await;
                     AppReturn::Continue
-                },
+                }
                 // Scroll right
                 Action::ScrollRight => {
                     self.dispatch(IoEvent::ScrollRight).await;
                     AppReturn::Continue
-                },
+                }
             }
         } else {
             warn!("No action accociated to {}", key);
@@ -121,25 +146,25 @@ impl App {
                     curr_text.pop();
                     self.state.replace_text(&curr_text);
                     Some(AppReturn::Continue)
-                },
+                }
 
                 Key::Enter => {
                     curr_text.push('\n');
                     self.state.replace_text(&curr_text);
                     Some(AppReturn::Continue)
-                },
+                }
 
                 Key::Space => {
                     curr_text.push(' ');
                     self.state.replace_text(&curr_text);
                     Some(AppReturn::Continue)
-                },
+                }
 
                 Key::Char(key_char) => {
                     curr_text.push(key_char);
                     self.state.replace_text(&curr_text);
                     Some(AppReturn::Continue)
-                },
+                }
 
                 _ => None,
             }
@@ -161,7 +186,7 @@ impl App {
     pub fn actions(&self) -> &Actions {
         &self.actions
     }
-    
+
     pub fn state(&self) -> &AppState {
         &self.state
     }
