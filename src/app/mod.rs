@@ -1,6 +1,7 @@
 use log::{debug, error, warn};
 
 use self::actions::Actions;
+use self::file_picker::{FilePicker, Picked};
 use self::open_files_data::OpenFilesData;
 use self::state::AppState;
 use crate::app::actions::Action;
@@ -8,6 +9,7 @@ use crate::inputs::key::Key;
 use crate::io::IoEvent;
 
 pub mod actions;
+mod file_picker;
 pub mod open_files_data;
 pub mod state;
 pub mod ui;
@@ -30,6 +32,7 @@ pub struct App {
     /// State
     is_loading: bool,
     open_path: Option<String>,
+    picker: Option<FilePicker>,
     state: AppState,
 }
 
@@ -44,12 +47,26 @@ impl App {
             actions,
             is_loading,
             open_path: None,
+            picker: None,
             state,
         }
     }
 
     /// Handle a user action
     pub async fn do_action(&mut self, key: Key) -> AppReturn {
+        if let Some(mut picker) = self.picker.take() {
+            match picker.handle(key) {
+                Ok(Picked::Browsing) => self.picker = Some(picker),
+                Ok(Picked::Cancelled) => {}
+                Ok(Picked::File(path)) => self.dispatch(IoEvent::OpenFile(path)).await,
+                Err(err) => {
+                    error!("Failed to browse: {}", err);
+                    self.picker = Some(picker);
+                }
+            }
+            return AppReturn::Continue;
+        }
+
         if let Some(mut path) = self.open_path.take() {
             match key {
                 Key::Esc => return AppReturn::Continue,
@@ -62,6 +79,13 @@ impl App {
                 Key::Backspace => {
                     path.pop();
                 }
+                Key::Tab => match FilePicker::open(&path) {
+                    Ok(picker) => {
+                        self.picker = Some(picker);
+                        return AppReturn::Continue;
+                    }
+                    Err(err) => error!("Failed to browse {}: {}", path, err),
+                },
                 Key::Space => path.push(' '),
                 Key::Char(c) if !c.is_control() => path.push(c),
                 _ => {}

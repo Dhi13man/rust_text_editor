@@ -24,6 +24,8 @@ Creation of a Rust-backed text editor that supports certain Vim like commands. B
 
 3. Press `Ctrl + O` in either mode and type an absolute path or a path relative to the editor's working directory. Type spaces directly, without quotes. Use Backspace to correct the path, Enter to open a UTF-8 text file, or Esc to cancel.
 
+   To pick a file instead, press `Tab` in that prompt. It lists the typed folder, or the working directory if nothing is typed. Move with `Up` and `Down`, press `Enter` or `Right` to enter a folder, `Left` or `Backspace` to go up, `Enter` to open a file, or `Esc` to cancel.
+
 Opening a file keeps your edits in the previous buffer. Press `Ctrl + W` to leave write mode, then `p` or `n` to switch buffers. If opening fails, check the Logs panel. The current buffer stays selected.
 
 ## Features
